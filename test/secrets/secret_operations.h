@@ -53,6 +53,12 @@ namespace minimalcrypto
             mixed ^= 1;
         }
 
+        //  By the processor's instructions, where the program is built for one that has them.
+
+        constexpr cpu_features ALL_FEATURES = {.sha256_ = true, .crc32_ = true};
+
+        mix(hmac_sha256(hmac_sha256_key(derived), sha256_engine::for_cpu(ALL_FEATURES)).update(message).finish());
+
         random_generator random{random_seed(secret)};
         random.reseed(random_seed(derived));
 

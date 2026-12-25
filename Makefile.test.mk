@@ -24,6 +24,10 @@ CPP_TEST_SRC := $(wildcard $(CPP_TEST_SRC_ROOT)/*.cpp)
 OBJ := $(patsubst $(SRC_ROOT)/%.cpp,$(TEST_BUILD_ROOT)/src/%.o,$(CPP_SRC))
 TEST_OBJ := $(patsubst $(CPP_TEST_SRC_ROOT)/%.cpp,$(TEST_BUILD_ROOT)/%.o,$(CPP_TEST_SRC))
 
+#  minimalstdlib's format(), for digest_format.h, and what it needs.
+
+FORMAT_OBJ := $(addprefix $(TEST_BUILD_ROOT)/minimalstdlib/,format.o format_formatters.o new.o) $(TEST_BUILD_ROOT)/minimalclib/ctype.o
+
 TEST_EXE := $(TEST_BUILD_ROOT)/cpputest_main.exe
 
 LIBRARY_INCLUDES := -Iinclude -I$(MINIMALCLIB_DIR)/include -I$(MINIMALSTDLIB_DIR)/include
@@ -43,8 +47,8 @@ test: run compile-checks
 run: $(TEST_EXE)
 	./$(TEST_EXE)
 
-$(TEST_EXE): $(TEST_OBJ) $(OBJ)
-	$(LD) $(OBJ) $(TEST_OBJ) $(LDFLAGS) $(LDLIBS) -o $(TEST_EXE)
+$(TEST_EXE): $(TEST_OBJ) $(OBJ) $(FORMAT_OBJ)
+	$(LD) $(OBJ) $(TEST_OBJ) $(FORMAT_OBJ) $(LDFLAGS) $(LDLIBS) -o $(TEST_EXE)
 
 $(TEST_BUILD_ROOT)/src/%.o: $(SRC_ROOT)/%.cpp
 	@mkdir -p $(dir $@)
@@ -53,6 +57,14 @@ $(TEST_BUILD_ROOT)/src/%.o: $(SRC_ROOT)/%.cpp
 $(TEST_BUILD_ROOT)/%.o: $(CPP_TEST_SRC_ROOT)/%.cpp
 	@mkdir -p $(dir $@)
 	$(CC) $(INCLUDE_DIRS) $(CPP_FLAGS) $(TEST_CPP_FLAGS) $(TEST_OPTIMIZATION_FLAGS) -MMD -MP -c $< -o $@
+
+$(TEST_BUILD_ROOT)/minimalstdlib/%.o: $(MINIMALSTDLIB_DIR)/src/%.cpp
+	@mkdir -p $(dir $@)
+	$(CC) $(INCLUDE_DIRS) $(CPP_FLAGS) $(TEST_OPTIMIZATION_FLAGS) -c $< -o $@
+
+$(TEST_BUILD_ROOT)/minimalclib/%.o: $(MINIMALCLIB_DIR)/src/c/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(INCLUDE_DIRS) $(C_FLAGS) $(TEST_OPTIMIZATION_FLAGS) -c $< -o $@
 
 -include $(OBJ:.o=.d) $(TEST_OBJ:.o=.d)
 
@@ -114,10 +126,11 @@ secrets: test/build/secrets.exe
 	@echo "OK (no branch or index depends on a secret)"
 
 #  The same in the AArch64 build, which another compiler made: published answers, then the instructions run for
-#      different secrets, under qemu-aarch64 (qemu-user).
+#      different secrets, under qemu-aarch64 (qemu-user).  The Pi 5's Cortex-A76 has the SHA-256 instructions.
 
 target-trace:
 	@$(MAKE) -f Makefile.aarch64.mk target-programs
 	qemu-aarch64 build/aarch64/known_answers.elf
+	qemu-aarch64 -cpu cortex-a76 build/aarch64/hardware_check.elf
 	test/target/check_trace.sh build/aarch64/secret_trace.elf
 	@! test/target/check_trace.sh build/aarch64/secret_leak.elf > /dev/null 2>&1 || (echo "ERROR: the trace missed a leak made on purpose"; exit 1)

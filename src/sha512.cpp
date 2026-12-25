@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-#include "sha2_engine.h"
+#include "sha2_template.h"
 
 namespace minimalcrypto
 {
@@ -43,6 +43,11 @@ namespace minimalcrypto
             0x28db77f523047d84ull, 0x32caab7b40c72493ull, 0x3c9ebe0a15c9bebcull, 0x431d67c49c100d4cull,
             0x4cc5d4becb3e42b6ull, 0x597f299cfc657e2aull, 0x5fcb6fab3ad6faecull, 0x6c44198c4a475817ull};
     };
+
+    void sha512_arithmetic::hash_blocks(minstd::array<uint64_t, 8> &state, byte_view blocks) const noexcept
+    {
+        detail::sha2_hash_blocks<sha512_parameters>(state, blocks);
+    }
 
     template class sha2<sha512_parameters>;
 } // namespace minimalcrypto

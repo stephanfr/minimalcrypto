@@ -4,26 +4,12 @@
 
 #pragma once
 
-#include "sha2.h"
+#include "sha2_tables.h"
 
 namespace minimalcrypto
 {
     namespace detail
     {
-        //  A rotation by each of the first two, xored with a rotation, or in the message schedule a shift, by the third.
-
-        struct sha2_amounts
-        {
-            uint32_t first_;
-            uint32_t second_;
-            uint32_t third_;
-        };
-
-        //  Specialized for each hash beside its instantiation.
-
-        template <typename PARAMETERS>
-        struct sha2_tables;
-
         template <typename WORD>
         constexpr WORD rotate_right(WORD value, uint32_t amount) noexcept
         {
@@ -41,10 +27,83 @@ namespace minimalcrypto
         {
             return rotate_right(value, by.first_) ^ rotate_right(value, by.second_) ^ (value >> by.third_);
         }
+
+        //  Any number of whole blocks.
+
+        template <typename PARAMETERS, typename WORD>
+        void sha2_hash_blocks(minstd::array<WORD, 8> &state, byte_view blocks) noexcept
+        {
+            using tables = sha2_tables<PARAMETERS>;
+
+            constexpr size_t WORDS = 16;
+            constexpr size_t BLOCK_SIZE = WORDS * sizeof(WORD);
+
+            for (; blocks.length() >= BLOCK_SIZE; blocks = blocks.subview(BLOCK_SIZE))
+            {
+                const byte_view block = blocks.first(BLOCK_SIZE);
+                minstd::array<WORD, WORDS> message;
+
+                for (size_t i = 0; i < WORDS; i++)
+                {
+                    if constexpr (sizeof(WORD) == 8)
+                    {
+                        message[i] = block.be64(8 * i);
+                    }
+                    else
+                    {
+                        message[i] = block.be32(4 * i);
+                    }
+                }
+
+                WORD a = state[0];
+                WORD b = state[1];
+                WORD c = state[2];
+                WORD d = state[3];
+                WORD e = state[4];
+                WORD f = state[5];
+                WORD g = state[6];
+                WORD h = state[7];
+
+                for (size_t round = 0; round < PARAMETERS::ROUNDS; round++)
+                {
+                    WORD &word = message[round % WORDS];
+
+                    if (round >= WORDS)
+                    {
+                        word += schedule(message[(round - 15) % WORDS], tables::SMALL_SIGMA_0) + message[(round - 7) % WORDS] +
+                                schedule(message[(round - 2) % WORDS], tables::SMALL_SIGMA_1);
+                    }
+
+                    const WORD first = h + rotations(e, tables::BIG_SIGMA_1) + ((e & f) ^ (~e & g)) + tables::ROUND_CONSTANTS[round] + word;
+                    const WORD second = rotations(a, tables::BIG_SIGMA_0) + ((a & b) ^ (a & c) ^ (b & c));
+
+                    h = g;
+                    g = f;
+                    f = e;
+                    e = d + first;
+                    d = c;
+                    c = b;
+                    b = a;
+                    a = first + second;
+                }
+
+                state[0] += a;
+                state[1] += b;
+                state[2] += c;
+                state[3] += d;
+                state[4] += e;
+                state[5] += f;
+                state[6] += g;
+                state[7] += h;
+
+                wipe(message);
+            }
+        }
     } // namespace detail
 
     template <typename PARAMETERS>
     sha2<PARAMETERS>::sha2() noexcept
+        : engine_(PARAMETERS::default_engine())
     {
         restart();
     }
@@ -69,69 +128,6 @@ namespace minimalcrypto
     }
 
     template <typename PARAMETERS>
-    void sha2<PARAMETERS>::hash_block(byte_view block) noexcept
-    {
-        using tables = detail::sha2_tables<PARAMETERS>;
-
-        minstd::array<word_type, BLOCK_WORDS> message;
-
-        for (size_t i = 0; i < BLOCK_WORDS; i++)
-        {
-            if constexpr (sizeof(word_type) == 8)
-            {
-                message[i] = block.be64(8 * i);
-            }
-            else
-            {
-                message[i] = block.be32(4 * i);
-            }
-        }
-
-        word_type a = state_[0];
-        word_type b = state_[1];
-        word_type c = state_[2];
-        word_type d = state_[3];
-        word_type e = state_[4];
-        word_type f = state_[5];
-        word_type g = state_[6];
-        word_type h = state_[7];
-
-        for (size_t round = 0; round < PARAMETERS::ROUNDS; round++)
-        {
-            word_type &word = message[round % BLOCK_WORDS];
-
-            if (round >= BLOCK_WORDS)
-            {
-                word += detail::schedule(message[(round - 15) % BLOCK_WORDS], tables::SMALL_SIGMA_0) + message[(round - 7) % BLOCK_WORDS] +
-                        detail::schedule(message[(round - 2) % BLOCK_WORDS], tables::SMALL_SIGMA_1);
-            }
-
-            const word_type first = h + detail::rotations(e, tables::BIG_SIGMA_1) + ((e & f) ^ (~e & g)) + tables::ROUND_CONSTANTS[round] + word;
-            const word_type second = detail::rotations(a, tables::BIG_SIGMA_0) + ((a & b) ^ (a & c) ^ (b & c));
-
-            h = g;
-            g = f;
-            f = e;
-            e = d + first;
-            d = c;
-            c = b;
-            b = a;
-            a = first + second;
-        }
-
-        state_[0] += a;
-        state_[1] += b;
-        state_[2] += c;
-        state_[3] += d;
-        state_[4] += e;
-        state_[5] += f;
-        state_[6] += g;
-        state_[7] += h;
-
-        wipe(message);
-    }
-
-    template <typename PARAMETERS>
     sha2<PARAMETERS> &sha2<PARAMETERS>::update(byte_view data) noexcept
     {
         const size_t held = length_ % BLOCK_SIZE;
@@ -149,16 +145,18 @@ namespace minimalcrypto
                 return *this;
             }
 
-            hash_block(block_);
+            engine_.hash_blocks(state_, block_);
             data = data.subview(room);
         }
 
-        for (; data.length() >= BLOCK_SIZE; data = data.subview(BLOCK_SIZE))
+        const size_t whole = data.length() - (data.length() % BLOCK_SIZE);
+
+        if (whole != 0)
         {
-            hash_block(data.first(BLOCK_SIZE));
+            engine_.hash_blocks(state_, data.first(whole));
         }
 
-        byte_region(block_).put(data);
+        byte_region(block_).put(data.subview(whole));
 
         return *this;
     }
@@ -181,7 +179,7 @@ namespace minimalcrypto
                 block_[used++] = 0;
             }
 
-            hash_block(block_);
+            engine_.hash_blocks(state_, block_);
             used = 0;
         }
 
@@ -202,7 +200,7 @@ namespace minimalcrypto
             block_[used++] = static_cast<uint8_t>((length_ << 3) >> (shift - 8));
         }
 
-        hash_block(block_);
+        engine_.hash_blocks(state_, block_);
     }
 
     template <typename PARAMETERS>
