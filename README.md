@@ -39,7 +39,7 @@ const x25519_private_key::agree_result shared = ephemeral.agree(their_key);
 - Every secret is a `secret_bytes`: it can't be copied, compared or passed as plain bytes, and wipes itself when destroyed.
   `expose()` is the one way to its bytes, and is easy to search for.
 - `==` on public values takes the same time wherever they differ, so it is safe for a tag.
-- Anything with `data()` and `length()` converts to a `byte_view`.
+- Bytes are passed as minimalstdlib's `byte_view`, from `<bytes>`.  Anything with `data()` and `length()` converts to one.
 
 ## What the caller must do
 
