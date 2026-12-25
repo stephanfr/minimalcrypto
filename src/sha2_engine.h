@@ -4,26 +4,13 @@
 
 #pragma once
 
-#include "sha2.h"
+#include "sha256_hardware.h"
+#include "sha2_tables.h"
 
 namespace minimalcrypto
 {
     namespace detail
     {
-        //  A rotation by each of the first two, xored with a rotation, or in the message schedule a shift, by the third.
-
-        struct sha2_amounts
-        {
-            uint32_t first_;
-            uint32_t second_;
-            uint32_t third_;
-        };
-
-        //  Specialized for each hash beside its instantiation.
-
-        template <typename PARAMETERS>
-        struct sha2_tables;
-
         template <typename WORD>
         constexpr WORD rotate_right(WORD value, uint32_t amount) noexcept
         {
@@ -132,6 +119,27 @@ namespace minimalcrypto
     }
 
     template <typename PARAMETERS>
+    void sha2<PARAMETERS>::hash_blocks(byte_view blocks) noexcept
+    {
+#if defined(__aarch64__)
+        if constexpr (PARAMETERS::HAS_HARDWARE)
+        {
+            if (use_hardware_)
+            {
+                detail::sha256_hash_blocks_in_hardware(state_, blocks);
+
+                return;
+            }
+        }
+#endif
+
+        for (; blocks.length() >= BLOCK_SIZE; blocks = blocks.subview(BLOCK_SIZE))
+        {
+            hash_block(blocks.first(BLOCK_SIZE));
+        }
+    }
+
+    template <typename PARAMETERS>
     sha2<PARAMETERS> &sha2<PARAMETERS>::update(byte_view data) noexcept
     {
         const size_t held = length_ % BLOCK_SIZE;
@@ -149,16 +157,18 @@ namespace minimalcrypto
                 return *this;
             }
 
-            hash_block(block_);
+            hash_blocks(block_);
             data = data.subview(room);
         }
 
-        for (; data.length() >= BLOCK_SIZE; data = data.subview(BLOCK_SIZE))
+        const size_t whole = data.length() - (data.length() % BLOCK_SIZE);
+
+        if (whole != 0)
         {
-            hash_block(data.first(BLOCK_SIZE));
+            hash_blocks(data.first(whole));
         }
 
-        byte_region(block_).put(data);
+        byte_region(block_).put(data.subview(whole));
 
         return *this;
     }
@@ -181,7 +191,7 @@ namespace minimalcrypto
                 block_[used++] = 0;
             }
 
-            hash_block(block_);
+            hash_blocks(block_);
             used = 0;
         }
 
@@ -202,7 +212,7 @@ namespace minimalcrypto
             block_[used++] = static_cast<uint8_t>((length_ << 3) >> (shift - 8));
         }
 
-        hash_block(block_);
+        hash_blocks(block_);
     }
 
     template <typename PARAMETERS>

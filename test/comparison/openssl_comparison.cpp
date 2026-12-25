@@ -9,6 +9,7 @@
 //  A quarter of the inputs are made mostly of 00 and ff bytes, which carry the furthest.
 
 #include <openssl/evp.h>
+#include <openssl/hmac.h>
 #include <openssl/params.h>
 
 #include <cstdio>
@@ -28,6 +29,8 @@ namespace
         uint64_t sha512_ = 0;
         uint64_t chacha20_ = 0;
         uint64_t poly1305_ = 0;
+        uint64_t hmac_sha256_ = 0;
+        uint64_t random_stream_ = 0;
         uint64_t x25519_ = 0;
         uint64_t public_keys_ = 0;
         uint64_t signatures_ = 0;
@@ -35,7 +38,7 @@ namespace
 
         uint64_t total() const
         {
-            return sha256_ + sha512_ + chacha20_ + poly1305_ + x25519_ + public_keys_ + signatures_ + verdicts_;
+            return sha256_ + sha512_ + chacha20_ + poly1305_ + hmac_sha256_ + random_stream_ + x25519_ + public_keys_ + signatures_ + verdicts_;
         }
     };
 
@@ -166,6 +169,28 @@ namespace
         failures.poly1305_ += Same(tag, poly1305(poly1305_key(key)).update(message).finish()) ? 0 : 1;
     }
 
+    void CompareStreams(const uint8_t (&key)[32], byte_view message, inputs &random, EVP_CIPHER_CTX *cipher, failure_counts &failures)
+    {
+        uint8_t tag[32];
+
+        Require(HMAC(EVP_sha256(), key, sizeof(key), message.data(), message.length(), tag, nullptr) != nullptr, "HMAC");
+        failures.hmac_sha256_ += Same(tag, hmac_sha256(hmac_sha256_key(key)).update(message).finish()) ? 0 : 1;
+
+        uint8_t counter_and_nonce[16] = {};
+        uint8_t zeros[256] = {};
+        uint8_t expected[sizeof(zeros)];
+        uint8_t actual[sizeof(zeros)];
+        int written = 0;
+
+        random.fill(byte_region(counter_and_nonce).subregion(8));
+
+        Require(EVP_EncryptInit_ex(cipher, EVP_chacha20(), nullptr, key, counter_and_nonce) == 1, "ChaCha20");
+        Require(EVP_EncryptUpdate(cipher, expected, &written, zeros, sizeof(zeros)) == 1, "ChaCha20");
+
+        random_stream(random_stream_seed(key), byte_view(counter_and_nonce).le64(8)).fill(byte_region(actual));
+        failures.random_stream_ += Same(expected, actual) ? 0 : 1;
+    }
+
     void CompareExchanges(const uint8_t (&scalar)[32], const uint8_t (&point)[32], failure_counts &failures)
     {
         EVP_PKEY *const private_key = EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, nullptr, scalar, sizeof(scalar));
@@ -277,6 +302,7 @@ int main(int argc, char **argv)
 
         CompareHashes(message, failures);
         CompareCiphers(key, message, random, cipher, mac, failures);
+        CompareStreams(key, message, random, cipher, failures);
         CompareExchanges(key, point, failures);
         CompareSignatures(key, message, random, failures);
     }
@@ -290,9 +316,10 @@ int main(int argc, char **argv)
 
     if (failures.total() != 0)
     {
-        printf("SHA-256 %llu, SHA-512 %llu, ChaCha20 %llu, Poly1305 %llu, X25519 %llu, public keys %llu, signatures %llu, verify %llu\n",
+        printf("SHA-256 %llu, SHA-512 %llu, ChaCha20 %llu, Poly1305 %llu, HMAC %llu, random streams %llu, X25519 %llu, public keys %llu, signatures %llu, verify %llu\n",
                static_cast<unsigned long long>(failures.sha256_), static_cast<unsigned long long>(failures.sha512_),
                static_cast<unsigned long long>(failures.chacha20_), static_cast<unsigned long long>(failures.poly1305_),
+               static_cast<unsigned long long>(failures.hmac_sha256_), static_cast<unsigned long long>(failures.random_stream_),
                static_cast<unsigned long long>(failures.x25519_), static_cast<unsigned long long>(failures.public_keys_),
                static_cast<unsigned long long>(failures.signatures_), static_cast<unsigned long long>(failures.verdicts_));
     }

@@ -6,12 +6,14 @@
 
 #include "chacha20.h"
 #include "ed25519_key_pair.h"
+#include "hmac_sha256.h"
 #include "poly1305.h"
 #include "random_generator.h"
 #include "secret_bytes.h"
 #include "sha2.h"
 #include "x25519.h"
 
+#include <new>
 #include <utility>
 
 namespace
@@ -23,21 +25,24 @@ namespace
 
     constexpr char SECRET[] = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
-    //  Holds a T without destroying it, so its bytes can be read once a test has.
+    //  Holds a T without destroying it, so its bytes can be read once a test has.  They start as zeros, as padding is never
+    //      written.
 
     template <typename T>
     union undestroyed
     {
         template <typename MAKE>
         explicit undestroyed(MAKE make)
-            : object_(make())
+            : bytes_{}
         {
+            new (&object_) T(make());
         }
 
         ~undestroyed()
         {
         }
 
+        uint8_t bytes_[sizeof(T)];
         T object_;
     };
 
@@ -127,6 +132,8 @@ namespace
 
         CHECK_TRUE(BytesLeftBehind([]() { return sha256(); }, [](sha256 &hash) { hash.update(hex(SECRET)); }) <= 1);
         CHECK_TRUE(BytesLeftBehind([]() { return sha512(); }, [](sha512 &hash) { hash.update(hex(SECRET)); }) <= 1);
+
+        CHECK_TRUE(BytesLeftBehind([]() { return hmac_sha256(hmac_sha256_key(CountingKey())); }, [](hmac_sha256 &hash) { hash.update(hex(SECRET)); }) <= 2);
 
         CHECK_TRUE(BytesLeftBehind([]() { return chacha20(CountingKey(), chacha20_nonce({9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9})); },
                                    [&region](chacha20 &cipher) { cipher.apply(region); }) <= 1);

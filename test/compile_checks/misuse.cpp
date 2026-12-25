@@ -9,11 +9,13 @@
 using namespace minimalcrypto;
 
 void misuse(const ed25519_public_key &key, const ed25519_signature &signature, byte_view message, const ed25519_seed &seed,
-            const chacha20_key &cipher_key, const x25519_private_key &exchange_key, const ed25519_key_pair &pair)
+            const chacha20_key &cipher_key, const hmac_sha256_tag &tag, const x25519_private_key &exchange_key, const ed25519_key_pair &pair)
 {
     (void)verify(key, message, signature);
     (void)sha256().update(key).update(cipher_key.expose());
+    (void)(sha256().finish() < sha256().finish());
     (void)seed;
+    (void)tag;
     (void)exchange_key;
     (void)pair;
 
@@ -59,5 +61,21 @@ void misuse(const ed25519_public_key &key, const ed25519_signature &signature, b
 
 #if CASE == 11  //  expect: use of deleted function
     const x25519_private_key copy(exchange_key);
+#endif
+
+#if CASE == 12  //  expect: no match for 'operator<'
+    (void)(tag < tag);
+#endif
+
+#if CASE == 13  //  expect: no matching function
+    (void)hmac_sha256(sha256().finish());
+#endif
+
+#if CASE == 14  //  expect: no matching function
+    (void)random_stream(seed);
+#endif
+
+#if CASE == 15  //  expect: no matching function
+    (void)sha512(cpu_features{});
 #endif
 }

@@ -8,8 +8,11 @@
 #include <stdint.h>
 
 #include <array>
+#include <compare>
+#include <functional>
 
 #include "bytes.h"
+#include "cpu_features.h"
 #include "secret_bytes.h"
 
 namespace minimalcrypto
@@ -20,6 +23,7 @@ namespace minimalcrypto
 
         static constexpr size_t DIGEST_SIZE = 32;
         static constexpr size_t ROUNDS = 64;
+        static constexpr bool HAS_HARDWARE = true;
     };
 
     struct sha512_parameters
@@ -28,6 +32,7 @@ namespace minimalcrypto
 
         static constexpr size_t DIGEST_SIZE = 64;
         static constexpr size_t ROUNDS = 80;
+        static constexpr bool HAS_HARDWARE = false;
     };
 
     //  SHA-2 (FIPS 180-4) of a message in pieces of any size:
@@ -35,6 +40,9 @@ namespace minimalcrypto
     //      const sha512::digest_type digest = sha512().update(header).update(body).finish();
     //
     //      It takes as long for any message of the same length, and wipes what it knows of it.
+    //
+    //      sha256(cpu) uses the processor's SHA-256 instructions if it has them.  They need the FP/SIMD registers, so code that
+    //      may not touch those, as at EL2 and EL3, must stay with sha256().
 
     template <typename PARAMETERS>
     class sha2
@@ -53,6 +61,14 @@ namespace minimalcrypto
         using secret_digest_type = secret_bytes<DIGEST_SIZE, sha2>;
 
         sha2() noexcept;
+
+        explicit sha2(const cpu_features &cpu) noexcept
+            requires PARAMETERS::HAS_HARDWARE
+            : sha2()
+        {
+            use_hardware_ = cpu.sha256_;
+        }
+
         ~sha2();
 
         sha2(const sha2 &) = delete;
@@ -68,12 +84,14 @@ namespace minimalcrypto
     private:
         void restart() noexcept;
         void hash_block(byte_view block) noexcept;
+        void hash_blocks(byte_view blocks) noexcept;
         void pad() noexcept;
         minstd::array<uint8_t, DIGEST_SIZE> digest_bytes() const noexcept;
 
         minstd::array<word_type, STATE_WORDS> state_;
         uint64_t length_;
         minstd::array<uint8_t, BLOCK_SIZE> block_;
+        bool use_hardware_ = false;
     };
 
     using sha256 = sha2<sha256_parameters>;
@@ -81,4 +99,34 @@ namespace minimalcrypto
 
     extern template class sha2<sha256_parameters>;
     extern template class sha2<sha512_parameters>;
+
+    //  Digests sort as their hex does.  Unlike ==, this takes a time that depends on them.
+
+    template <size_t LENGTH, typename PARAMETERS>
+    constexpr minstd::strong_ordering operator<=>(const public_bytes<LENGTH, sha2<PARAMETERS>> &a, const public_bytes<LENGTH, sha2<PARAMETERS>> &b) noexcept
+    {
+        for (size_t i = 0; i < LENGTH; i += sizeof(uint64_t))
+        {
+            const uint64_t word_a = a.view().be64(i);
+            const uint64_t word_b = b.view().be64(i);
+
+            if (word_a != word_b)
+            {
+                return (word_a < word_b) ? minstd::strong_ordering::less : minstd::strong_ordering::greater;
+            }
+        }
+
+        return minstd::strong_ordering::equal;
+    }
 } // namespace minimalcrypto
+
+//  A digest's bytes are already evenly spread.
+
+template <size_t LENGTH, typename PARAMETERS>
+struct minstd::hash<minimalcrypto::public_bytes<LENGTH, minimalcrypto::sha2<PARAMETERS>>>
+{
+    size_t operator()(const minimalcrypto::public_bytes<LENGTH, minimalcrypto::sha2<PARAMETERS>> &digest) const noexcept
+    {
+        return digest.view().le64(0);
+    }
+};
