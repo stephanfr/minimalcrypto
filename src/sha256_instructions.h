@@ -4,18 +4,14 @@
 
 #pragma once
 
-#include <stdint.h>
-
-#include <array>
-
-#include "bytes.h"
+#include "sha256_engine.h"
 
 namespace minimalcrypto
 {
     namespace detail
     {
-        //  Any number of whole blocks, with the SHA-256 instructions of ARMv8.  It uses the FP/SIMD registers.
+        //  ARMv8's SHA-256 instructions, which work in the FP/SIMD registers.
 
-        void sha256_hash_blocks_in_hardware(minstd::array<uint32_t, 8> &state, byte_view blocks) noexcept;
+        const sha256_engine &sha256_instructions() noexcept;
     } // namespace detail
 } // namespace minimalcrypto

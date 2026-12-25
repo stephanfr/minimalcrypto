@@ -23,9 +23,9 @@ namespace minimalcrypto
         }
     } // namespace
 
-    hmac_sha256::hmac_sha256(const hmac_sha256_key &key, const cpu_features &cpu) noexcept
-        : inner_(cpu),
-          outer_(cpu)
+    hmac_sha256::hmac_sha256(const hmac_sha256_key &key, const sha256_engine &engine) noexcept
+        : inner_(engine),
+          outer_(engine)
     {
         start(inner_, key, 0x36);
         start(outer_, key, 0x5C);

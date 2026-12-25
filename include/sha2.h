@@ -12,8 +12,8 @@
 #include <functional>
 
 #include "bytes.h"
-#include "cpu_features.h"
 #include "secret_bytes.h"
+#include "sha256_engine.h"
 
 namespace minimalcrypto
 {
@@ -23,7 +23,20 @@ namespace minimalcrypto
 
         static constexpr size_t DIGEST_SIZE = 32;
         static constexpr size_t ROUNDS = 64;
-        static constexpr bool HAS_HARDWARE = true;
+
+        using engine_type = const sha256_engine &;
+
+        static engine_type default_engine() noexcept
+        {
+            return sha256_engine::software();
+        }
+    };
+
+    //  SHA-512 has only the one way, and makes no virtual call, as those go wrong in code that isn't yet at its linked address.
+
+    struct sha512_arithmetic
+    {
+        void hash_blocks(minstd::array<uint64_t, 8> &state, byte_view blocks) const noexcept;
     };
 
     struct sha512_parameters
@@ -32,7 +45,13 @@ namespace minimalcrypto
 
         static constexpr size_t DIGEST_SIZE = 64;
         static constexpr size_t ROUNDS = 80;
-        static constexpr bool HAS_HARDWARE = false;
+
+        using engine_type = sha512_arithmetic;
+
+        static constexpr engine_type default_engine() noexcept
+        {
+            return {};
+        }
     };
 
     //  SHA-2 (FIPS 180-4) of a message in pieces of any size:
@@ -41,8 +60,7 @@ namespace minimalcrypto
     //
     //      It takes as long for any message of the same length, and wipes what it knows of it.
     //
-    //      sha256(cpu) uses the processor's SHA-256 instructions if it has them.  They need the FP/SIMD registers, so code that
-    //      may not touch those, as at EL2 and EL3, must stay with sha256().
+    //      sha256() uses software, and sha256(engine) whatever sha256_engine::for_cpu() chose.
 
     template <typename PARAMETERS>
     class sha2
@@ -62,11 +80,11 @@ namespace minimalcrypto
 
         sha2() noexcept;
 
-        explicit sha2(const cpu_features &cpu) noexcept
-            requires PARAMETERS::HAS_HARDWARE
-            : sha2()
+        explicit sha2(const sha256_engine &engine) noexcept
+            requires minstd::same_as<PARAMETERS, sha256_parameters>
+            : engine_(engine)
         {
-            use_hardware_ = cpu.sha256_;
+            restart();
         }
 
         ~sha2();
@@ -83,15 +101,13 @@ namespace minimalcrypto
 
     private:
         void restart() noexcept;
-        void hash_block(byte_view block) noexcept;
-        void hash_blocks(byte_view blocks) noexcept;
         void pad() noexcept;
         minstd::array<uint8_t, DIGEST_SIZE> digest_bytes() const noexcept;
 
+        [[no_unique_address]] typename PARAMETERS::engine_type engine_;
         minstd::array<word_type, STATE_WORDS> state_;
         uint64_t length_;
         minstd::array<uint8_t, BLOCK_SIZE> block_;
-        bool use_hardware_ = false;
     };
 
     using sha256 = sha2<sha256_parameters>;

@@ -12,7 +12,7 @@ namespace minimalcrypto
     //      Every core the value is used on must have what it claims.  A default one claims nothing.
     //
     //      const cpu_features cpu = cpu_features::from_id_aa64isar0(isar0);        //  once, at startup
-    //      const sha256::digest_type digest = sha256(cpu).update(entry).finish();
+    //      const sha256_engine &engine = sha256_engine::for_cpu(cpu);
 
     struct cpu_features
     {

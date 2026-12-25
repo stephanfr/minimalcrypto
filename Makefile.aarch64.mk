@@ -23,11 +23,11 @@ DEPFLAGS := -MMD -MP
 
 CRYPTO_FLAGS := -O2 -mgeneral-regs-only -fno-builtin -fno-tree-loop-distribute-patterns
 
-#  The one file that uses the FP/SIMD registers, which only callers that say the processor has the instructions reach.
+#  The one file that uses the FP/SIMD registers, which only sha256_engine::for_cpu() leads to.
 
 HARDWARE_FLAGS := -O2 -mcpu=cortex-a53+sha2 -fno-builtin -fno-tree-loop-distribute-patterns
 
-$(OBJ_DIR)/sha256_hardware.o: CRYPTO_FLAGS := $(HARDWARE_FLAGS)
+$(OBJ_DIR)/sha256_instructions.o: CRYPTO_FLAGS := $(HARDWARE_FLAGS)
 
 INCLUDE_DIRS := -Iinclude -I$(MINIMALCLIB_DIR)/include -I$(MINIMALSTDLIB_DIR)/include $(INCLUDE_DIRS)
 
@@ -51,12 +51,13 @@ $(OBJ_DIR)/%.o: $(CPP_SRC_DIR)/%.cpp Makefile.aarch64.mk
 
 #  Links what a caller of verify() and SHA-512 gets, as the boot code is, and the whole library.  Neither may need
 #      anything else or have writable data, and neither anything for secrets nor FP/SIMD code may
-#      come with the first.
+#      come with the first.  software.elf is what a caller of SHA-256 without for_cpu() gets.
 
 SECRET_SYMBOLS := key_pair|secret_scalar|multiply_base|x25519|random_generator|random_stream|chacha20|poly1305|hmac
 
 check: $(LIB)
 	@$(LD) -r $(OBJ_DIR)/ed25519_verify.o -L$(LIB_DIR) -lminimalcrypto -o $(OBJ_DIR)/boot.elf
+	@$(LD) -r $(OBJ_DIR)/hmac_sha256.o -L$(LIB_DIR) -lminimalcrypto -o $(OBJ_DIR)/software.elf
 	@$(LD) -r $(CPP_OBJ) -o $(OBJ_DIR)/all.elf
 	@if $(NM) -u $(OBJ_DIR)/boot.elf $(OBJ_DIR)/all.elf | grep -E ' [Uw] '; then \
 		echo "ERROR: the library needs something from outside it (above)"; exit 1; \
@@ -67,8 +68,8 @@ check: $(LIB)
 	@if $(NM) -C $(OBJ_DIR)/boot.elf | grep -E '$(SECRET_SYMBOLS)'; then \
 		echo "ERROR: code for secrets comes along with verify() (above)"; exit 1; \
 	fi
-	@if $(NM) $(OBJ_DIR)/boot.elf | grep -E 'hardware'; then \
-		echo "ERROR: FP/SIMD code comes along with verify() (above)"; exit 1; \
+	@if $(NM) $(OBJ_DIR)/boot.elf $(OBJ_DIR)/software.elf | grep 'instruction'; then \
+		echo "ERROR: FP/SIMD code comes along with verify(), or with SHA-256 in software (above)"; exit 1; \
 	fi
 
 #  Programs that test the library as built here: see target-trace in Makefile.test.mk.

@@ -21,6 +21,7 @@ C++20 with no heap, exceptions, static state or C library.
 | `random_generator.h` | Random numbers from a seed | fast key erasure on ChaCha20 |
 | `random_stream.h` | Repeatable random numbers, never for keys | ChaCha20's key stream, RFC 8439 |
 | `crc32c.h` | Checksum against accidents, not forgery | CRC-32C (Castagnoli) |
+| `sha256_engine.h`, `crc32c_engine.h` | Choosing hardware or software | |
 | `cpu_features.h` | Which instructions the processor has | |
 | `digest_format.h` | Printing digests with `minstd::format` | |
 
@@ -40,21 +41,27 @@ const x25519_private_key::agree_result shared = ephemeral.agree(their_key);
 
 ## Hardware instructions
 
-SHA-256 and CRC-32C use the processor's own instructions when told it has them.  The library doesn't look, as reading the ID
-registers traps at EL0: read `ID_AA64ISAR0_EL1` once at startup and pass on what it says.
+SHA-256 and CRC-32C can use the processor's own instructions.  A factory picks the fastest engine the processor has, once at
+startup, and nothing after that asks which it is.  The library doesn't look at the processor itself, as reading the ID registers
+traps at EL0: read `ID_AA64ISAR0_EL1` and pass on what it says.
 
 ```cpp
 const cpu_features cpu = cpu_features::from_id_aa64isar0(isar0);
 
-const sha256::digest_type digest = sha256(cpu).update(header).update(entry).finish();
-const uint32_t checksum = crc32c(cpu).update(frame).value();
+const sha256_engine &hashing = sha256_engine::for_cpu(cpu);
+const crc32c_engine &checksums = crc32c_engine::for_cpu(cpu);
+
+const sha256::digest_type digest = sha256(hashing).update(header).update(entry).finish();
+const uint32_t checksum = crc32c(checksums).update(frame).value();
 ```
 
-`sha256()` and `crc32c()` use software.  Only the SHA-256 instructions need the FP/SIMD registers, and their code is in an object
-of its own that `sha256` brings in and `sha512` and `verify()` don't.  Code at EL2 or EL3, which may not touch those registers, must
-not pass `cpu` to `sha256`.
+Engines are constants: they need no heap, and every core can use one at once.  A new one is a subclass and a case in `for_cpu()`.
 
-`test/target/hardware_agreement.h` compares both versions on random messages, and can run on a board.
+`sha256()` and `crc32c()` use software.  The SHA-256 instructions need the FP/SIMD registers, which code at EL2 or EL3 may not
+touch.  Only `sha256_engine::for_cpu()` brings them into a program, so code that never calls it can't use them by mistake, and
+`make lib` checks that.
+
+`test/target/hardware_agreement.h` compares the engines on random messages, and can run on a board.
 
 ## What the types do
 

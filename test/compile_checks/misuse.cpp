@@ -76,6 +76,6 @@ void misuse(const ed25519_public_key &key, const ed25519_signature &signature, b
 #endif
 
 #if CASE == 15  //  expect: no matching function
-    (void)sha512(cpu_features{});
+    (void)sha512(sha256_engine::software());
 #endif
 }

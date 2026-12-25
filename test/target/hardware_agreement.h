@@ -16,6 +16,9 @@ namespace minimalcrypto
         constexpr size_t MAX_OFFSET = 16;
         constexpr size_t MAX_LENGTH = 512;
 
+        const sha256_engine &hash_engine = sha256_engine::for_cpu(cpu);
+        const crc32c_engine &checksum_engine = crc32c_engine::for_cpu(cpu);
+
         alignas(MAX_OFFSET) uint8_t bytes[MAX_OFFSET + MAX_LENGTH];
         random_stream numbers(seed);
 
@@ -29,8 +32,8 @@ namespace minimalcrypto
             const size_t piece = 1 + ((choices >> 24) % MAX_LENGTH);
             const byte_view message = byte_view(bytes).subview(offset, length);
 
-            sha256 hash(cpu);
-            crc32c checksum(cpu);
+            sha256 hash(hash_engine);
+            crc32c checksum(checksum_engine);
 
             for (size_t at = 0; at < length; at += piece)
             {

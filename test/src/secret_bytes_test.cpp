@@ -123,17 +123,19 @@ namespace
         CHECK_EQUAL(0u, BytesLeftBehind([]() { return from_hex<test_secret>(SECRET); }, [](const test_secret &) {}));
     }
 
-    //  What is left is only the count of bytes used, or a public key.
+    //  What is left is only the count of bytes used, where a hash's engine is, or a public key.
 
     TEST(WipingTests, WorkingStateIsGoneWhenDestroyed)
     {
+        constexpr size_t ENGINE = sizeof(const sha256_engine *);
+
         uint8_t bytes[5] = {};
         const byte_region region(bytes);
 
-        CHECK_TRUE(BytesLeftBehind([]() { return sha256(); }, [](sha256 &hash) { hash.update(hex(SECRET)); }) <= 1);
+        CHECK_TRUE(BytesLeftBehind([]() { return sha256(); }, [](sha256 &hash) { hash.update(hex(SECRET)); }) <= 1 + ENGINE);
         CHECK_TRUE(BytesLeftBehind([]() { return sha512(); }, [](sha512 &hash) { hash.update(hex(SECRET)); }) <= 1);
 
-        CHECK_TRUE(BytesLeftBehind([]() { return hmac_sha256(hmac_sha256_key(CountingKey())); }, [](hmac_sha256 &hash) { hash.update(hex(SECRET)); }) <= 2);
+        CHECK_TRUE(BytesLeftBehind([]() { return hmac_sha256(hmac_sha256_key(CountingKey())); }, [](hmac_sha256 &hash) { hash.update(hex(SECRET)); }) <= 2 * (1 + ENGINE));
 
         CHECK_TRUE(BytesLeftBehind([]() { return chacha20(CountingKey(), chacha20_nonce({9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9})); },
                                    [&region](chacha20 &cipher) { cipher.apply(region); }) <= 1);

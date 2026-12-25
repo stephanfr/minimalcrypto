@@ -57,7 +57,7 @@ namespace minimalcrypto
 
         constexpr cpu_features ALL_FEATURES = {.sha256_ = true, .crc32_ = true};
 
-        mix(hmac_sha256(hmac_sha256_key(derived), ALL_FEATURES).update(message).finish());
+        mix(hmac_sha256(hmac_sha256_key(derived), sha256_engine::for_cpu(ALL_FEATURES)).update(message).finish());
 
         random_generator random{random_seed(secret)};
         random.reseed(random_seed(derived));
